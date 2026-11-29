@@ -118,18 +118,23 @@ pm2 save && pm2 startup
 # 前面挂 Nginx 反代 8137，加 basic auth 再对外
 ```
 
-**推到 GitHub**：
+**GitHub**：仓库已发布在 <https://github.com/her1humor/daA>，克隆即用（无需构建）：
 
 ```bash
-cd ashare-panel
-git init && git add . && git commit -m "feat: 盘面联动情绪周期仪表盘"
-git remote add origin git@github.com:<你的账号>/ashare-panel.git
-git push -u origin main
+git clone https://github.com/her1humor/daA.git
+cd daA && node server.mjs        # 打开 http://127.0.0.1:8137
+```
+
+自己 fork 后推分支：
+
+```bash
+git remote add upstream https://github.com/her1humor/daA.git
+git push origin main
 ```
 
 ## 已知限制
 
-- 只用公开接口，**没有 Level-2 逐笔和真实竞价数据**；竞价一栏在多数交易日会显示 0，因为涨停池只记录首次封板时间。
+- 只用公开接口，**没有 Level-2 逐笔和真实竞价数据**；「竞价」时段统计的是 09:25 就以涨停价成交（一字板 / 竞价封板）的家数，不等于竞价成交额或竞价强度。
 - 情绪温度、周期、六战法都是本地阈值规则，不是任何机构的官方指标，也不预测涨跌。
 - 非交易时段的数据是最近一个交易日快照；节假日（如国庆长假）会回退到节前最后一个交易日。
 - 「大面」需要扫全部 A 股（56 页），冷启动约 3~5 秒，之后走 90 秒缓存。
