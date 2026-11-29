@@ -1,0 +1,5 @@
+config/holdings.json
+config/actions.json
+node_modules/
+*.log
+docs/*.tmp

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>盘面联动 · 情绪周期仪表盘</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">◧</div>
+    <div>
+      <h1>盘面联动 · 情绪周期仪表盘</h1>
+      <p class="sub" id="subtitle">数据加载中…</p>
+    </div>
+  </div>
+  <div class="toolbar">
+    <span class="pill" id="sessionPill">--</span>
+    <span class="pill ghost" id="stalePill" hidden>缓存快照</span>
+    <div class="themes" role="group" aria-label="主题">
+      <button data-theme-btn="dark" class="on">暗色</button>
+      <button data-theme-btn="light">浅色</button>
+      <button data-theme-btn="paper">纸感</button>
+    </div>
+    <button class="btn" id="holdBtn">持仓配置</button>
+    <button class="btn" id="refreshBtn">刷新 <span id="countdown">25</span>s</button>
+  </div>
+</header>
+
+<main>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid row2">
+    <div class="card span-3">
+      <div class="card-head"><h2>今日热点 · 题材梯队</h2><span class="hint">涨幅 × 涨停家数 × 连板高度 综合评分</span></div>
+      <div id="themes" class="table-wrap"></div>
+    </div>
+    <div class="card span-2">
+      <div class="card-head"><h2>连板梯队 · 晋级率 <b id="promoteRate">--</b></h2><span class="hint">昨日涨停今日晋级</span></div>
+      <div id="ladder" class="ladder"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>持仓实时仪表盘</h2>
+      <span class="hint">浮盈 / MA5 / 分时均价 / 资金柱 / 条件卡 A · B · C · C₂</span>
+    </div>
+    <div id="holdings" class="holdings"></div>
+  </section>
+
+  <section class="grid row4">
+    <div class="card span-3">
+      <div class="card-head"><h2>涨停时间轴</h2><span class="hint">按首次封板时间分布，颜色深浅 = 连板高度</span></div>
+      <div id="timeline" class="timeline"></div>
+    </div>
+    <div class="card span-2">
+      <div class="card-head"><h2>市场周期定位</h2><span class="hint">冰点 → 修复 → 主升 → 高潮 → 退潮</span></div>
+      <div id="phase"></div>
+    </div>
+  </section>
+
+  <section class="grid row6">
+    <div class="card span-3">
+      <div class="card-head"><h2>连板 50 强 · 高度分布</h2><span class="hint">按连板高度排序，并列按首次封板时间</span></div>
+      <div id="top50" class="top50"></div>
+    </div>
+    <div class="card span-2">
+      <div class="card-head"><h2>交易时段节奏</h2><span class="hint">盘前 · 竞价 · 早盘 · 盘中 · 尾盘 · 盘后</span></div>
+      <div id="phases" class="phases"></div>
+    </div>
+  </section>
+
+  <section class="grid row5">
+    <div class="card span-3">
+      <div class="card-head"><h2>六战法条件比对</h2><span class="hint">布尔条件全绿才「命中」，仅描述当下，不构成建议</span></div>
+      <div id="strategies"></div>
+    </div>
+    <div class="card span-2">
+      <div class="card-head"><h2>持仓操作记录</h2><button class="mini" id="clearLog">清空</button></div>
+      <div id="loglist" class="loglist"></div>
+    </div>
+  </section>
+
+  <section class="card notes">
+    <div class="card-head"><h2>说明 · 数据口径 · 合规</h2></div>
+    <ul id="notes"></ul>
+  </section>
+</main>
+
+<div class="modal" id="holdModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3>持仓配置</h3><button class="mini" id="holdClose">关闭</button></div>
+    <p class="hint">代码填 6 位（如 000158），成本与股数用于计算浮盈。保存后自动刷新。</p>
+    <table class="hold-table"><thead><tr><th>代码</th><th>名称</th><th>成本</th><th>股数</th><th></th></tr></thead><tbody id="holdRows"></tbody></table>
+    <div class="modal-foot">
+      <button class="btn" id="holdAdd">+ 添加一行</button>
+      <button class="btn primary" id="holdSave">保存并刷新</button>
+    </div>
+  </div>
+</div>
+
+<footer class="foot">本地运行 · 数据来自公开行情接口 · 仅供复盘研究，不构成投资建议</footer>
+<script src="/app.js"></script>
+</body>
+</html>
