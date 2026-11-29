@@ -57,6 +57,10 @@ node server.mjs
 
 ![条件卡接近度](docs/holdings.png)
 
+「对比昨日」开启后，KPI 副标题出现较上日的差值：
+
+![对比昨日](docs/row7.png)
+
 ## 指标口径
 
 - **涨停数**：东财「涨停池」（`getTopicZTPool`）当日总数；**跌停数**同理取跌停池。
