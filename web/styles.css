@@ -292,6 +292,18 @@ td.num, th.num { text-align: right; }
 .fchip { cursor: pointer; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--panel-2); }
 .fchip:hover { color: var(--text); border-color: var(--line-2); }
 .fchip.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* 条件卡接近度 + 时间轴联动 + 对比昨日 */
+.cond { position: relative; overflow: hidden; padding-bottom: 5px; }
+.cond .pg { position: absolute; left: 0; bottom: 0; height: 2px; background: currentColor; opacity: .45; }
+.cond.near { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.gap-line { margin-top: 4px; color: var(--muted); }
+.timeline .row[data-lo] { cursor: pointer; border-radius: 6px; padding: 2px 4px; margin: 0 -4px; }
+.timeline .row[data-lo]:hover { background: var(--hover, rgba(127, 127, 127, .07)); }
+.timeline .row.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.fchip.bk { color: var(--accent); }
+.btn.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
 .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 5px; }
 .t50.held { cursor: pointer; border-color: var(--accent); }
 .held-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); display: inline-block; margin-left: 4px; vertical-align: middle; }

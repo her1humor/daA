@@ -1,6 +1,6 @@
 /* 盘面联动仪表盘 —— 前端渲染（无依赖，原生 JS + SVG） */
 const $ = (sel, root = document) => root.querySelector(sel)
-const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [], t50Filter: '全部', nextEvent: null, captureAt: 0, reloadOnce: false }
+const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [], t50Filter: '全部', bucket: null, compare: false, nextEvent: null, captureAt: 0, reloadOnce: false }
 
 /* ---------- 格式化 ---------- */
 const maxOf = (a, b = []) => Math.max(...a, ...b)
@@ -44,18 +44,24 @@ function sparkSVG(values, color) {
 function renderKPIs(p) {
   const m = p.market, i = p.index
   const upShare = m.up + m.down > 0 ? m.up / (m.up + m.down) * 100 : 0
+  const pm = state.compare && p.prev ? p.prev.market : null
+  const dd = (cur, old, unit = '', digits = 0) => {
+    if (!pm || old === null || old === undefined || cur === null || cur === undefined) return ''
+    const v = cur - old
+    return ' · 较昨日 ' + (v > 0 ? '+' : '') + v.toFixed(digits) + unit
+  }
   const tempBar = (v, color) => '<i style="width:' + Math.max(2, Math.min(100, v)) + '%;background:' + color + '"></i>'
   const tiles = [
     kpi({ lab: '上证指数', val: nf(i.sh.price, 2), sub: signPct(i.sh.pct) + ' · 深成 ' + signPct(i.sz.pct), tone: cls(i.sh.pct) > 0 ? '' : '', spark: sparkSVG(i.spark, i.sh.pct >= 0 ? 'var(--up)' : 'var(--down)') }),
-    kpi({ lab: '两市成交额', val: m.amountText, sub: m.amountDelta === null ? '量能 --' : '较昨日 ' + signPct(m.amountDelta) }),
+    kpi({ lab: '两市成交额', val: m.amountText, sub: (m.amountDelta === null ? '量能 --' : '较昨日 ' + signPct(m.amountDelta)) + dd(m.totalAmount / 1e8, pm && pm.totalAmount / 1e8, ' 亿') }),
     kpi({ lab: '涨 / 跌家数', val: '<span class="up">' + m.up + '</span> / <span class="down">' + m.down + '</span>', sub: '平 ' + m.flat + ' · 覆盖 ' + m.scanned, bar: '<i style="width:' + upShare.toFixed(0) + '%;background:var(--up)"></i><i style="width:' + (100 - upShare).toFixed(0) + '%;background:var(--down)"></i>' }),
-    kpi({ lab: '涨停 / 跌停', val: '<span class="up">' + m.limitUp + '</span> / <span class="down">' + m.limitDown + '</span>', sub: '昨日涨停 ' + p.prevZtCount + ' 家' }),
+    kpi({ lab: '涨停 / 跌停', val: '<span class="up">' + m.limitUp + '</span> / <span class="down">' + m.limitDown + '</span>', sub: '昨日涨停 ' + p.prevZtCount + ' 家' + dd(m.limitUp, pm?.limitUp, ' 家') }),
     kpi({ lab: '炸板 / 大面', val: '<span class="warn" style="color:var(--warn)">' + m.zhaban + '</span> / ' + m.bigLoss, sub: '大面 = 跌幅≥7% 家数' }),
-    kpi({ lab: '最高连板 / 首板', val: m.maxStreak + ' 板 <small>/ ' + m.firstBoard + '</small>', sub: '晋级率 ' + nf(m.promoteRate, 1) + '%' }),
+    kpi({ lab: '最高连板 / 首板', val: m.maxStreak + ' 板 <small>/ ' + m.firstBoard + '</small>', sub: '晋级率 ' + nf(m.promoteRate, 1) + '%' + dd(m.maxStreak, pm?.maxStreak, ' 板') }),
     kpi({ lab: '昨日涨停溢价', val: signPct(m.premium), sub: '封板率 ' + nf(m.sealRate, 1) + '%', tone: cls(m.premium) }),
-    kpi({ lab: '炸板率', val: nf(m.zbRate, 1) + '%', sub: '昨日 ' + nf(m.prevZbRate, 1) + '% · 封板率 ' + nf(m.sealRate, 1) + '%', tone: m.zbRate > 25 ? 'down' : '' }),
+    kpi({ lab: '炸板率', val: nf(m.zbRate, 1) + '%', sub: '昨日 ' + nf(m.prevZbRate, 1) + '% · 封板率 ' + nf(m.sealRate, 1) + '%' + dd(m.zbRate, pm?.zbRate, 'pp', 1), tone: m.zbRate > 25 ? 'down' : '' }),
     kpi({ lab: '情绪温度 · 大盘', val: m.bigTemp, sub: '涨跌家数 + 指数涨幅', bar: tempBar(m.bigTemp, 'var(--info)') }),
-    kpi({ lab: '情绪温度 · 短线', val: m.shortTemp, sub: '涨停 + 连板 + 封板 + 溢价', bar: tempBar(m.shortTemp, 'var(--accent)') }),
+    kpi({ lab: '情绪温度 · 短线', val: m.shortTemp, sub: '涨停 + 连板 + 封板 + 溢价' + dd(m.shortTemp, pm?.shortTemp), bar: tempBar(m.shortTemp, 'var(--accent)') }),
   ]
   $('#kpis').innerHTML = tiles.join('')
 }
@@ -135,7 +141,8 @@ function renderHoldings(p) {
   if (!p.holdings?.length) return ($('#holdings').innerHTML = '<div class="empty">还没有持仓，点右上角「持仓配置」添加</div>')
   $('#holdings').innerHTML = p.holdings.map((h) => {
     const vc = h.verdict.includes('持有') ? 'hold' : h.verdict.includes('观察') ? 'wait' : 'cut'
-    const cards = h.cards.map((c) => '<span class="cond' + (c.pass ? ' on' : '') + '" data-k="' + c.key.replace('₂', '2') + '" title="' + c.detail + '">' + c.key + ' ' + c.label + '</span>').join('')
+    const cards = h.cards.map((c) => '<span class="cond' + (c.pass ? ' on' : '') + (c.prog >= 80 && !c.pass ? ' near' : '') + '" data-k="' + c.key.replace('₂', '2') + '" title="' + c.detail + ' · ' + (c.gap || '') + '">' + c.key + ' ' + c.label + '<i class="pg" style="width:' + (c.prog || 0) + '%"></i></span>').join('')
+    const gapLine = h.cards.filter((c) => !c.pass && c.gap && c.gap !== '—').map((c) => c.key + ' ' + c.gap).join(' · ')
     const profitTone = h.profitPct > 0 ? 'up' : h.profitPct < 0 ? 'down' : ''
     return '<div class="hold" data-hold-code="' + h.code + '">' +
       '<div class="h-top"><div><span class="name">' + h.name + '</span><span class="code">' + h.code + '</span></div>' +
@@ -150,6 +157,7 @@ function renderHoldings(p) {
       '<div class="cards"><button class="mini" data-log="buy" data-code="' + h.code + '" data-name="' + h.name + '" data-price="' + h.price + '">记一笔买入</button>' +
       '<button class="mini" data-log="sell" data-code="' + h.code + '" data-name="' + h.name + '" data-price="' + h.price + '">记一笔卖出</button>' +
       '<span class="hint">分时均价 ' + nf(h.intraday.rows.at(-1)?.a, 2) + ' · 买点/卖点 ' + (h.marks?.length || 0) + ' 个</span></div>' +
+      (gapLine ? '<div class="hint gap-line">距达标：' + gapLine + '</div>' : '') +
       '</div>'
   }).join('')
 }
@@ -174,13 +182,20 @@ function renderPhases(p) {
 function renderTop50(p) {
   const list = p.top50 || []
   if (!list.length) return ($('#top50').innerHTML = '<div class="empty">暂无涨停数据</div>')
+  const bk = state.bucket
+  const base = bk ? list.filter((s) => {
+    const [h, m] = String(s.time || '00:00').split(':').map(Number)
+    const hm = (h || 0) * 100 + (m || 0)
+    return hm >= bk.lo && hm < bk.hi
+  }) : list
   const counts = new Map()
-  list.forEach((s) => { const b = s.board || '其他'; counts.set(b, (counts.get(b) || 0) + 1) })
+  base.forEach((s) => { const b = s.board || '其他'; counts.set(b, (counts.get(b) || 0) + 1) })
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
   const cur = state.t50Filter || '全部'
-  const chips = ['<span class="fchip' + (cur === '全部' ? ' on' : '') + '" data-filter="全部">全部 ' + list.length + '</span>']
+  const chips = (bk ? ['<span class="fchip on bk" data-clear="1" title="点击取消时段筛选">时段 ' + bk.label + ' ✕</span>'] : [])
+    .concat(['<span class="fchip' + (cur === '全部' ? ' on' : '') + '" data-filter="全部">全部 ' + base.length + '</span>'])
     .concat(top.map(([b, n]) => '<span class="fchip' + (cur === b ? ' on' : '') + '" data-filter="' + b + '">' + b + ' ' + n + '</span>'))
-  const shown = cur === '全部' ? list : list.filter((s) => (s.board || '其他') === cur)
+  const shown = cur === '全部' ? base : base.filter((s) => (s.board || '其他') === cur)
   const held = new Set((p.holdings || []).map((h) => h.code))
   const tiles = shown.map((s) => {
     const hot = s.streak >= 3
@@ -194,7 +209,7 @@ function renderTop50(p) {
       '<span class="tt">' + s.time + '</span></div>'
   }).join('')
   $('#top50').innerHTML = '<div class="fbar">' + chips.join('') + '</div>' +
-    (tiles ? '<div class="tgrid">' + tiles + '</div>' : '<div class="empty">该题材下的涨停不在前 50</div>')
+    (tiles ? '<div class="tgrid">' + tiles + '</div>' : '<div class="empty">' + (bk ? '该时段封板的股票不在连板 50 强内' : '该题材下的涨停不在前 50') + '</div>')
 }
 
 /* ---------- 下一时段倒计时 ---------- */
@@ -243,7 +258,9 @@ function renderTimeline(p) {
     const chips = t.stocks.map((s) => '<span class="chip zt" title="' + s.time + '">' + s.name + '<span class="t">' + (s.streak > 1 ? s.streak + '板' : '首板') + '</span></span>').join('')
     const more = t.count > t.stocks.length ? '<span class="chip">+' + (t.count - t.stocks.length) + '</span>' : ''
     const h = Math.round(t.count / max * 46) + 4
-    return '<div class="row"><div class="tk">' + t.label + '</div><div class="cnt">' + t.count +
+    const sel = state.bucket && state.bucket.lo === t.lo
+    return '<div class="row' + (sel ? ' sel' : '') + '" data-lo="' + t.lo + '" data-hi="' + t.hi + '" data-label="' + t.label + '" title="点击只看该时段封板的连板 50 强">' +
+      '<div class="tk">' + t.label + '</div><div class="cnt">' + t.count +
       '<div class="bar-h" style="width:' + h + 'px;margin-top:2px"></div></div>' +
       '<div class="chips">' + (chips || '<span class="hint">—</span>') + more + '</div></div>'
   }).join('')
@@ -273,7 +290,9 @@ function render() {
     $('#subtitle').textContent = p?.error ? '数据异常：' + p.error : '数据加载中…'
     return
   }
-  $('#subtitle').textContent = p.tradeDate + ' 收盘 · 抓取 ' + p.iso + ' · 东财 + 腾讯 · 25s 自动刷新'
+  $('#subtitle').textContent = p.tradeDate + ' 收盘 · 抓取 ' + p.iso + ' · 东财 + 腾讯 · 25s 自动刷新' +
+    (state.compare && p.prev ? ' · 对比 ' + p.prev.tradeDate : '')
+  syncCompare(p)
   const pill = $('#sessionPill')
   pill.textContent = p.session.label
   pill.className = 'pill' + (p.session.key === 'open' ? ' ok' : '')
@@ -340,6 +359,16 @@ async function saveHold() {
 applyTheme(state.theme)
 document.querySelectorAll('[data-theme-btn]').forEach((b) => b.onclick = () => applyTheme(b.dataset.themeBtn))
 $('#refreshBtn').onclick = async () => { await load(true); tick.reset() }
+function syncCompare(p) {
+  const b = $('#cmpBtn')
+  if (!b) return
+  const has = !!(p || state.panel)?.prev
+  b.disabled = !has
+  b.classList.toggle('on', state.compare)
+  b.textContent = state.compare ? '对比昨日 ✓' : '对比昨日'
+  b.title = has ? '与 ' + state.panel.prev.tradeDate + ' 的快照对比' : '暂无上一交易日快照（服务运行当天起每天存一份）'
+}
+$('#cmpBtn').onclick = () => { state.compare = !state.compare; render() }
 $('#holdBtn').onclick = openHold
 $('#holdClose').onclick = () => ($('#holdModal').hidden = true)
 $('#holdAdd').onclick = () => $('#holdRows').appendChild(holdRow({}))
@@ -353,7 +382,17 @@ $('#clearLog').onclick = async () => {
 document.addEventListener('click', (e) => {
   const f = e.target.closest('.fchip')
   if (f) {
+    if (f.dataset.clear) { state.bucket = null; renderTimeline(state.panel); renderTop50(state.panel); return }
     state.t50Filter = f.dataset.filter
+    renderTop50(state.panel)
+    return
+  }
+  const tr = e.target.closest('#timeline .row[data-lo]')
+  if (tr) {
+    const lo = Number(tr.dataset.lo), hi = Number(tr.dataset.hi)
+    state.bucket = (state.bucket && state.bucket.lo === lo) ? null : { lo, hi, label: tr.dataset.label }
+    state.t50Filter = '全部'
+    renderTimeline(state.panel)
     renderTop50(state.panel)
     return
   }

@@ -449,7 +449,7 @@ async function buildPanel() {
       const hm = Math.floor(t / 100)
       return hm >= b.lo && hm < b.hi
     }).sort((a, b2) => a.fbt - b2.fbt)
-    return { label: b.label, key: b.key, count: items.length, stocks: items.slice(0, 12).map((s) => ({ code: s.c, name: s.n, streak: s.lbc || 1, time: fmtTime(s.fbt) })) }
+    return { label: b.label, key: b.key, lo: b.lo, hi: b.hi, count: items.length, stocks: items.slice(0, 12).map((s) => ({ code: s.c, name: s.n, streak: s.lbc || 1, time: fmtTime(s.fbt) })) }
   })
 
   // 持仓
@@ -521,12 +521,27 @@ async function buildPanel() {
     const rows = trend.rows
     const avgLast = rows.at(-1)?.avg ?? null
     const lastClose = rows.at(-1)?.close ?? price
-    // 条件卡
+    // 条件卡（带 0~100 接近度 + 差多少达标）
+    const limitPct = /^(30|68)/.test(h.code) ? 20 : 10
+    const aboveAvg = avgLast > 0 && lastClose >= avgLast
+    const pctVal = pct === null ? 0 : pct
     const cards = [
-      { key: 'A', label: '强势', pass: !!(pct !== null && pct >= 3 && avgLast > 0 && lastClose >= avgLast), detail: '涨幅≥3% 且 站上分时均价' },
-      { key: 'B', label: '封板', pass: !!(pct !== null && pct >= 9.7 && (q.high === q.price)), detail: '触及涨停价且未开板' },
-      { key: 'C', label: '破位', pass: !!(ma5 && price !== null && price < ma5), detail: '现价跌破 MA5' },
-      { key: 'C₂', label: '开板', pass: !!(q.high && q.price && trend.preClose && q.high >= trend.preClose * 1.095 && q.price < q.high), detail: '盘中触及涨停价但现价回落' },
+      { key: 'A', label: '强势', pass: pct !== null && pct >= 3 && aboveAvg,
+        prog: Math.round(clamp(pctVal / 3 * 80 + (aboveAvg ? 20 : 0), 0, 100)),
+        gap: pct === null ? '等待报价' : aboveAvg ? (pctVal >= 3 ? '涨幅与均价均达标' : '还差 ' + (3 - pctVal).toFixed(1) + '% 涨幅') : '低于分时均价 ' + ((1 - lastClose / avgLast) * 100).toFixed(1) + '%',
+        detail: '涨幅≥3% 且 站上分时均价' },
+      { key: 'B', label: '封板', pass: pct !== null && pct >= limitPct - 0.3 && q.high === q.price,
+        prog: Math.round(clamp(pctVal / limitPct * 100, 0, 100)),
+        gap: pct === null ? '等待报价' : pct >= limitPct - 0.3 ? (q.high === q.price ? '封板中' : '已开板') : '距涨停 ' + (limitPct - pctVal).toFixed(1) + '%',
+        detail: '触及涨停价且未开板' },
+      { key: 'C', label: '破位', pass: !!(ma5 && price !== null && price < ma5),
+        prog: ma5 && price !== null ? (price < ma5 ? 100 : Math.round(clamp((1 - price / ma5) * 2000, 0, 99))) : 0,
+        gap: ma5 && price !== null ? (price < ma5 ? '低于 MA5 ' + ((1 - price / ma5) * 100).toFixed(1) + '%' : '高于 MA5 ' + ((price / ma5 - 1) * 100).toFixed(1) + '%') : '无 MA5',
+        detail: '现价跌破 MA5' },
+      { key: 'C₂', label: '开板', pass: !!(q.high && q.price && trend.preClose && q.high >= trend.preClose * (1 + (limitPct - 0.4) / 100) && q.price < q.high),
+        prog: q.high && trend.preClose ? ((q.high / trend.preClose - 1) * 100 >= limitPct - 0.4 ? (q.price < q.high ? 100 : 99) : Math.round(clamp((q.high / trend.preClose - 1) * 100 / limitPct * 100, 0, 99))) : 0,
+        gap: q.high && trend.preClose ? ((q.high / trend.preClose - 1) * 100 >= limitPct - 0.4 ? (q.price < q.high ? '涨停后回落 ' + ((q.high - q.price) / q.high * 100).toFixed(1) + '%' : '封板未开板') : '最高距涨停 ' + (limitPct - (q.high / trend.preClose - 1) * 100).toFixed(1) + '%') : '—',
+        detail: '盘中触及涨停价但现价回落' },
     ]
     // 买卖点：分时价与均价线的上下穿
     const marks = []
@@ -571,7 +586,7 @@ async function buildPanel() {
     { ok: dtCount <= 8, text: '跌停 ' + dtCount + ' 家（≤8 亏钱效应可控）' },
   ]
 
-  return {
+  const panel = {
     ts: Date.now(), iso, session,
     tradeDate: lastTradeDate, prevTradeDate,
     index: {
@@ -601,6 +616,23 @@ async function buildPanel() {
       '数据每 25 秒自动刷新；非交易时段展示最近一个交易日收盘数据。',
     ],
   }
+
+  // 历史快照：data/YYYYMMDD.json，每天一份收盘快照；有上一交易日快照时输出 panel.prev 供「对比昨日」
+  try {
+    const dataDir = path.join(ROOT, 'data')
+    await mkdir(dataDir, { recursive: true })
+    const snap = {
+      tradeDate: lastTradeDate, savedAt: iso,
+      market: panel.market, phase: panel.phase,
+      index: { sh: panel.index.sh.pct, sz: panel.index.sz.pct },
+    }
+    await writeFile(path.join(dataDir, lastTradeDate.replace(/-/g, '') + '.json'), JSON.stringify(snap))
+    const raw = await readFile(path.join(dataDir, prevTradeDate.replace(/-/g, '') + '.json'), 'utf8')
+    const ps = JSON.parse(raw)
+    panel.prev = { tradeDate: ps.tradeDate, market: ps.market, phase: ps.phase, index: ps.index }
+  } catch { panel.prev = null }
+
+  return panel
 }
 
 async function getPanel(force = false) {
