@@ -1,5 +1,13 @@
 # 盘面联动 · 情绪周期仪表盘
 
+<p align="center">
+  <a href="https://nodejs.org"><img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-3c873a?logo=nodedotjs&logoColor=white"></a>
+  <a href="server.mjs"><img alt="dependencies" src="https://img.shields.io/badge/dependencies-0-brightgreen"></a>
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/her1humor/daA/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/her1humor/daA?color=informational"></a>
+  <a href="https://github.com/her1humor/daA/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/her1humor/daA?color=yellow"></a>
+</p>
+
 一个**零依赖**的本地 A 股「一屏读完」盘面面板：把情绪周期判定、题材梯队、连板梯队、持仓实时执行层（分时 + 分钟成交额资金柱 + A/C/B/C₂ 条件卡 + 买卖点）、涨停时间轴、六战法布尔比对放在同一屏里，颜色语义在三套主题下保持一致。
 
 灵感来自小红书上「掘投研究院·盘面联动仪表盘」的拆解笔记：原来的复盘面板能说清「昨天为什么该走」，却做不出「现在该不该减」——缺分钟级序列、缺 A/C/B/C₂、缺资金柱和买卖点，六套战法规则散落在各处，盘中人脑无法同时比对。这个项目就是补上这一层。
@@ -138,6 +146,10 @@ git push origin main
 - 情绪温度、周期、六战法都是本地阈值规则，不是任何机构的官方指标，也不预测涨跌。
 - 非交易时段的数据是最近一个交易日快照；节假日（如国庆长假）会回退到节前最后一个交易日。
 - 「大面」需要扫全部 A 股（56 页），冷启动约 3~5 秒，之后走 90 秒缓存。
+
+## 许可
+
+[MIT](LICENSE) © 2026 her1humor —— 可自由使用、修改、分发，保留版权声明即可。
 
 ## 免责声明
 
