@@ -484,6 +484,27 @@ async function buildPanel() {
     .slice(0, 50)
     .map((s, i) => ({ rank: i + 1, code: s.c, name: s.n, streak: s.lbc || 1, time: fmtTime(s.fbt).slice(0, 5), board: fullName(s.hybk || '', findSector(s.hybk || '')), pct: r2(s.zdp) }))
 
+  // 下一时段倒计时（盘中自动跳，收盘后指向下一交易日竞价）
+  const marks = [[555, '竞价'], [570, '早盘'], [630, '盘中'], [840, '尾盘'], [900, '收盘']]
+  let evtTarget = null
+  let evtLabel = ''
+  if (wday >= 1 && wday <= 5) {
+    for (const [mm2, lb] of marks) {
+      if (mm2 > nowMin) { evtTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(mm2 / 60), mm2 % 60, 0, 0); evtLabel = lb; break }
+    }
+  }
+  if (!evtTarget) {
+    const nd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 15, 0, 0)
+    do { nd.setDate(nd.getDate() + 1) } while (nd.getDay() === 0 || nd.getDay() === 6)
+    evtTarget = nd
+    evtLabel = '竞价'
+  }
+  const dayDiff = Math.round((new Date(evtTarget.getFullYear(), evtTarget.getMonth(), evtTarget.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
+  const wdNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  const hhmm = pad2(evtTarget.getHours()) + ':' + pad2(evtTarget.getMinutes())
+  const evtWhen = dayDiff === 0 ? '今日 ' + hhmm : dayDiff === 1 ? '明日 ' + hhmm : wdNames[evtTarget.getDay()] + ' ' + hhmm
+  const nextEvent = { label: evtLabel, when: evtWhen, ms: Math.max(0, evtTarget.getTime() - d.getTime()) }
+
   const holdingsCfg = await readJson('holdings.json', DEFAULT_HOLDINGS)
   const holdCodes = holdingsCfg.map((h) => secid(h.code, h.market))
   const holdQ = await fetchQuotes(holdCodes)
@@ -570,7 +591,7 @@ async function buildPanel() {
     },
     phase: { key: phaseKey, name: phase, desc: phaseDesc },
     bias: { title: phaseDesc, checks },
-    themes, ladder, timeline, holdings, strategies, phases, top50,
+    themes, ladder, timeline, holdings, strategies, phases, top50, nextEvent,
     prevZtCount: ztPrev.total || 0,
     notes: [
       '行情数据：东方财富 push2 / push2ex 公开接口（指数、涨停/炸板/跌停池、板块），日K来自腾讯行情；均为只读公开数据。',

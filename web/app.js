@@ -1,6 +1,6 @@
 /* 盘面联动仪表盘 —— 前端渲染（无依赖，原生 JS + SVG） */
 const $ = (sel, root = document) => root.querySelector(sel)
-const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [] }
+const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [], t50Filter: '全部', nextEvent: null, captureAt: 0, reloadOnce: false }
 
 /* ---------- 格式化 ---------- */
 const maxOf = (a, b = []) => Math.max(...a, ...b)
@@ -137,7 +137,7 @@ function renderHoldings(p) {
     const vc = h.verdict.includes('持有') ? 'hold' : h.verdict.includes('观察') ? 'wait' : 'cut'
     const cards = h.cards.map((c) => '<span class="cond' + (c.pass ? ' on' : '') + '" data-k="' + c.key.replace('₂', '2') + '" title="' + c.detail + '">' + c.key + ' ' + c.label + '</span>').join('')
     const profitTone = h.profitPct > 0 ? 'up' : h.profitPct < 0 ? 'down' : ''
-    return '<div class="hold">' +
+    return '<div class="hold" data-hold-code="' + h.code + '">' +
       '<div class="h-top"><div><span class="name">' + h.name + '</span><span class="code">' + h.code + '</span></div>' +
       '<div><span class="px ' + cls(h.pct) + '">' + nf(h.price, 2) + '</span> <span class="pct ' + cls(h.pct) + '">' + signPct(h.pct) + '</span></div></div>' +
       '<div class="stats">' +
@@ -170,19 +170,48 @@ function renderPhases(p) {
   }).join('')
 }
 
-/* ---------- 连板 50 强 ---------- */
+/* ---------- 连板 50 强（题材筛选 + 持仓定位） ---------- */
 function renderTop50(p) {
   const list = p.top50 || []
   if (!list.length) return ($('#top50').innerHTML = '<div class="empty">暂无涨停数据</div>')
-  $('#top50').innerHTML = list.map((s) => {
+  const counts = new Map()
+  list.forEach((s) => { const b = s.board || '其他'; counts.set(b, (counts.get(b) || 0) + 1) })
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+  const cur = state.t50Filter || '全部'
+  const chips = ['<span class="fchip' + (cur === '全部' ? ' on' : '') + '" data-filter="全部">全部 ' + list.length + '</span>']
+    .concat(top.map(([b, n]) => '<span class="fchip' + (cur === b ? ' on' : '') + '" data-filter="' + b + '">' + b + ' ' + n + '</span>'))
+  const shown = cur === '全部' ? list : list.filter((s) => (s.board || '其他') === cur)
+  const held = new Set((p.holdings || []).map((h) => h.code))
+  const tiles = shown.map((s) => {
     const hot = s.streak >= 3
     const bd = s.streak > 1 ? s.streak + '板' : '首板'
-    return '<div class="t50' + (hot ? ' hot' : '') + '" title="' + (s.board || '') + ' · ' + signPct(s.pct) + '">' +
+    const isHeld = held.has(s.code)
+    return '<div class="t50' + (hot ? ' hot' : '') + (isHeld ? ' held' : '') + '" data-code="' + s.code + '" title="' +
+      (s.board || '') + ' · ' + signPct(s.pct) + (isHeld ? ' · 已持仓，点击定位到持仓卡' : '') + '">' +
       '<span class="rk">' + s.rank + '</span>' +
-      '<span class="tn">' + s.name + '</span>' +
+      '<span class="tn">' + s.name + (isHeld ? '<i class="held-dot"></i>' : '') + '</span>' +
       '<span class="bd">' + bd + '</span>' +
       '<span class="tt">' + s.time + '</span></div>'
   }).join('')
+  $('#top50').innerHTML = '<div class="fbar">' + chips.join('') + '</div>' +
+    (tiles ? '<div class="tgrid">' + tiles + '</div>' : '<div class="empty">该题材下的涨停不在前 50</div>')
+}
+
+/* ---------- 下一时段倒计时 ---------- */
+function fmtLeft(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
+  return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0')
+}
+function renderNextEvent() {
+  const ev = state.nextEvent
+  const el = $('#nextev')
+  if (!el || !ev) return
+  const left = ev.ms - (Date.now() - (state.captureAt || Date.now()))
+  el.innerHTML = left > 0
+    ? '距 <b>' + ev.label + '</b>（' + ev.when + '）还有 <b class="mono">' + fmtLeft(left) + '</b>'
+    : '<b>' + ev.label + '</b> ' + ev.when + ' · 数据刷新中…'
+  if (left <= 0 && !state.reloadOnce) { state.reloadOnce = true; load(false) }
 }
 
 function renderPhase(p) {
@@ -251,6 +280,10 @@ function render() {
   $('#stalePill').hidden = !p._stale
   renderKPIs(p); renderThemes(p); renderLadder(p); renderHoldings(p)
   renderTimeline(p); renderPhase(p); renderStrategies(p); renderTop50(p); renderPhases(p)
+  state.nextEvent = p.nextEvent || null
+  state.captureAt = Date.now()
+  state.reloadOnce = false
+  renderNextEvent()
   $('#notes').innerHTML = p.notes.map((n) => '<li>' + n + '</li>').join('')
 }
 
@@ -318,6 +351,22 @@ $('#clearLog').onclick = async () => {
   state.logs = []; renderLogs()
 }
 document.addEventListener('click', (e) => {
+  const f = e.target.closest('.fchip')
+  if (f) {
+    state.t50Filter = f.dataset.filter
+    renderTop50(state.panel)
+    return
+  }
+  const t50 = e.target.closest('.t50')
+  if (t50) {
+    const card = document.querySelector('.hold[data-hold-code="' + t50.dataset.code + '"]')
+    if (!card) return
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    card.classList.remove('flash')
+    void card.offsetWidth
+    card.classList.add('flash')
+    return
+  }
   const t = e.target.closest('[data-log]')
   if (!t) return
   const note = prompt('备注（可留空）：', '') || ''
@@ -329,6 +378,7 @@ const tick = { left: 25, reset() { this.left = 25 } }
 setInterval(() => {
   tick.left--
   $('#countdown').textContent = tick.left
+  renderNextEvent()
   if (tick.left <= 0) { tick.reset(); load(false) }
 }, 1000)
 

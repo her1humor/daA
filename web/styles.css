@@ -286,6 +286,21 @@ td.num, th.num { text-align: right; }
 .t50 .bd { font-size: 10px; color: var(--up); background: var(--up-soft); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
 .t50 .tt { grid-column: 2 / -1; color: var(--dim); font-size: 10px; font-variant-numeric: tabular-nums; }
 .t50.hot { border-color: color-mix(in srgb, var(--up) 38%, var(--line)); }
+/* ---------- 连板筛选 / 持仓定位 / 时段倒计时 ---------- */
+.top50 { display: block; }
+.fbar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.fchip { cursor: pointer; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--panel-2); }
+.fchip:hover { color: var(--text); border-color: var(--line-2); }
+.fchip.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 5px; }
+.t50.held { cursor: pointer; border-color: var(--accent); }
+.held-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); display: inline-block; margin-left: 4px; vertical-align: middle; }
+@keyframes flashcard { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+.hold.flash { animation: flashcard 1.1s ease-out 2; border-color: var(--accent); }
+.nextev { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 11.5px; color: var(--muted); }
+.nextev b { color: var(--accent); font-weight: 650; }
+.nextev b.mono { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+
 .row6 .span-2 { display: flex; flex-direction: column; }
 .row6 .phases { flex: 1; grid-auto-rows: 1fr; }
 
