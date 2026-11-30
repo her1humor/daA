@@ -52,10 +52,13 @@ const fmtTime = (fbt) => {
 const secid = (code, market) => (market === 1 || /^(6|9)/.test(code) ? '1.' : '0.') + code
 const money = (v) => (num(v) === null ? '--' : v >= 1e12 ? (v / 1e12).toFixed(2) + '万亿' : v >= 1e8 ? (v / 1e8).toFixed(0) + '亿' : (v / 1e4).toFixed(0) + '万')
 
+/* ---------------- 快慢分层 TTL 与 SSE 推送 ---------------- */
+const TTL = { index: 6000, sectors: 60000, breadth: 60000, trend: 10000, panel: 6000 }
+
 /* ---------------- 行情快照 ---------------- */
 const INDEX_IDS = '1.000001,0.399001,0.399006,1.000688,0.399005'
 async function fetchIndexes() {
-  return cached('idx', 8000, async () => {
+  return cached('idx', TTL.index, async () => {
     const j = await getJson('https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=' + INDEX_IDS +
       '&fields=f2,f3,f4,f5,f6,f12,f14,f15,f16,f17,f18')
     const rows = j.data?.diff || []
@@ -108,7 +111,7 @@ async function fetchPool(kind, date) {
 
 /* ---------------- 板块排行 ---------------- */
 async function fetchSectors() {
-  return cached('sectors', 60000, async () => {
+  return cached('sectors', TTL.sectors, async () => {
     // 行业板块共 400 个（细分三级），pz 上限 100，必须分页，否则「汽车零部件」这类板块拿不到
     const rows = []
     for (let pn = 1; pn <= 4; pn++) {
@@ -127,7 +130,7 @@ async function fetchSectors() {
 
 /* ---------------- 全市场宽度（分页扫描，缓存 90s） ---------------- */
 async function fetchBreadth() {
-  return cached('breadth', 90000, async () => {
+  return cached('breadth', TTL.breadth, async () => {
     const FS = 'fs=m%3A0%2Bt%3A6%2Cm%3A0%2Bt%3A80%2Cm%3A1%2Bt%3A2%2Cm%3A1%2Bt%3A23'
     const first = await getJson('https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f3&' + FS + '&fields=f2,f3,f12,f14')
     const total = first.data?.total || 0
@@ -190,7 +193,7 @@ async function fetchQuotes(codes) {
 /* ---------------- 分时 & 日K ---------------- */
 async function fetchTrend(code, market) {
   const key = 'tr_' + code
-  return cached(key, 25000, async () => {
+  return cached(key, TTL.trend, async () => {
     const j = await getJson('https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=' + secid(code, market) +
       '&fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58&iscr=0&ndays=1')
     const d = j.data || {}
@@ -295,6 +298,15 @@ function buildStrategies(ctx) {
 let latestPanel = null
 let latestPanelAt = 0
 let building = null
+let snapWriteAt = 0
+const sseClients = new Set()
+function broadcast(panel) {
+  if (!sseClients.size) return
+  const payload = 'event: panel\ndata: ' + JSON.stringify(panel) + '\n\n'
+  for (const client of sseClients) {
+    try { client.write(payload) } catch { sseClients.delete(client) }
+  }
+}
 
 async function buildPanel() {
   const { d, iso } = beijingNow()
@@ -613,7 +625,7 @@ async function buildPanel() {
       '涨停数取「涨停池」口径，炸板率 = 炸板数 ÷（涨停数 + 炸板数）；大面 = 全市场跌幅 ≥7% 家数。',
       '情绪温度与周期为本地规则计算（涨跌家数、涨停数、连板高度、封板率、溢价加权），非官方指标。',
       '条件卡与六战法为「布尔条件比对」，只描述当下面貌，不构成任何投资建议。',
-      '数据每 25 秒自动刷新；非交易时段展示最近一个交易日收盘数据。',
+      'SSE 实时推送：服务端约 8 秒一轮（指数/报价/分时快变，板块 60 秒、全市场宽度 60 秒慢变）；非交易时段展示最近一个交易日收盘数据。',
     ],
   }
 
@@ -626,7 +638,10 @@ async function buildPanel() {
       market: panel.market, phase: panel.phase,
       index: { sh: panel.index.sh.pct, sz: panel.index.sz.pct },
     }
-    await writeFile(path.join(dataDir, lastTradeDate.replace(/-/g, '') + '.json'), JSON.stringify(snap))
+    if (Date.now() - snapWriteAt > 30000) {
+      await writeFile(path.join(dataDir, lastTradeDate.replace(/-/g, '') + '.json'), JSON.stringify(snap))
+      snapWriteAt = Date.now()
+    }
     const raw = await readFile(path.join(dataDir, prevTradeDate.replace(/-/g, '') + '.json'), 'utf8')
     const ps = JSON.parse(raw)
     panel.prev = { tradeDate: ps.tradeDate, market: ps.market, phase: ps.phase, index: ps.index }
@@ -636,13 +651,14 @@ async function buildPanel() {
 }
 
 async function getPanel(force = false) {
-  if (!force && latestPanel && Date.now() - latestPanelAt < 18000) return latestPanel
+  if (!force && latestPanel && Date.now() - latestPanelAt < TTL.panel) return latestPanel
   if (building) return building
   building = (async () => {
     try {
       latestPanel = await buildPanel()
       latestPanelAt = Date.now()
       latestPanel._stale = false
+      broadcast(latestPanel)
     } catch (e) {
       console.error('[panel] 构建失败:', e.message)
       if (latestPanel) { latestPanel._stale = true; latestPanel._error = e.message }
@@ -672,6 +688,23 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/panel') {
       const p = await getPanel(url.searchParams.get('force') === '1')
       return send(res, 200, JSON.stringify(p))
+    }
+    if (url.pathname === '/api/stream') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      })
+      res.write('retry: 4000\n\n')
+      const first = latestPanel && !latestPanel.error ? latestPanel : await getPanel(false)
+      res.write('event: panel\ndata: ' + JSON.stringify(first) + '\n\n')
+      sseClients.add(res)
+      const hb = setInterval(() => {
+        try { res.write(': ping\n\n') } catch { sseClients.delete(res) }
+      }, 15000)
+      req.on('close', () => { clearInterval(hb); sseClients.delete(res) })
+      return
     }
     if (url.pathname === '/api/holdings') {
       if (req.method === 'POST') {
@@ -719,4 +752,4 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('盘面联动仪表盘: http://127.0.0.1:' + PORT)
   getPanel(true).then((p) => console.log('[warmup] ' + (p.error ? '失败 ' + p.error : '完成 交易日 ' + p.tradeDate)))
 })
-setInterval(() => { getPanel(true).catch(() => {}) }, 25000)
+setInterval(() => { getPanel(true).catch(() => {}) }, 8000)

@@ -1,6 +1,6 @@
 /* 盘面联动仪表盘 —— 前端渲染（无依赖，原生 JS + SVG） */
 const $ = (sel, root = document) => root.querySelector(sel)
-const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [], t50Filter: '全部', bucket: null, compare: false, nextEvent: null, captureAt: 0, reloadOnce: false }
+const state = { panel: null, theme: localStorage.getItem('panel-theme') || 'dark', logs: [], t50Filter: '全部', bucket: null, compare: false, nextEvent: null, captureAt: 0, reloadOnce: false, stream: null, streamOk: false }
 
 /* ---------- 格式化 ---------- */
 const maxOf = (a, b = []) => Math.max(...a, ...b)
@@ -290,7 +290,7 @@ function render() {
     $('#subtitle').textContent = p?.error ? '数据异常：' + p.error : '数据加载中…'
     return
   }
-  $('#subtitle').textContent = p.tradeDate + ' 收盘 · 抓取 ' + p.iso + ' · 东财 + 腾讯 · 25s 自动刷新' +
+  $('#subtitle').textContent = p.tradeDate + ' 收盘 · 抓取 ' + p.iso + ' · 东财 + 腾讯 · SSE 实时推送' +
     (state.compare && p.prev ? ' · 对比 ' + p.prev.tradeDate : '')
   syncCompare(p)
   const pill = $('#sessionPill')
@@ -358,7 +358,7 @@ async function saveHold() {
 /* ---------- 事件 ---------- */
 applyTheme(state.theme)
 document.querySelectorAll('[data-theme-btn]').forEach((b) => b.onclick = () => applyTheme(b.dataset.themeBtn))
-$('#refreshBtn').onclick = async () => { await load(true); tick.reset() }
+$('#refreshBtn').onclick = async () => { await load(true) }
 function syncCompare(p) {
   const b = $('#cmpBtn')
   if (!b) return
@@ -412,13 +412,33 @@ document.addEventListener('click', (e) => {
   addLog(t.dataset.log, t.dataset.code, t.dataset.name, t.dataset.price, note)
 })
 
-/* ---------- 倒计时 ---------- */
-const tick = { left: 25, reset() { this.left = 25 } }
+/* ---------- SSE 推送（失败自动退回轮询） ---------- */
+function startStream() {
+  if (state.stream || !('EventSource' in window)) return
+  try { state.stream = new EventSource('/api/stream') } catch { return }
+  state.stream.addEventListener('panel', (ev) => {
+    try {
+      state.panel = JSON.parse(ev.data)
+      state.streamOk = true
+      render()
+    } catch {}
+  })
+  state.stream.onerror = () => {
+    state.streamOk = false
+    if (state.stream && state.stream.readyState === EventSource.CLOSED) {
+      state.stream = null
+      setTimeout(startStream, 6000)
+    }
+  }
+}
+
 setInterval(() => {
-  tick.left--
-  $('#countdown').textContent = tick.left
+  const age = Math.max(0, Math.round((Date.now() - (state.captureAt || Date.now())) / 1000))
+  $('#countdown').textContent = age
+  const label = $('#syncState')
+  if (label) label.textContent = state.streamOk ? '推送' : '轮询'
   renderNextEvent()
-  if (tick.left <= 0) { tick.reset(); load(false) }
+  if (age > 30) load(false)
 }, 1000)
 
-load(true).then(loadLogs)
+load(true).then(() => { startStream(); loadLogs() })
